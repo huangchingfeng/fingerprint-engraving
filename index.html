@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>指紋紋路萃取 · 原型</title>
+<style>
+  :root {
+    --bg: #0A1628;
+    --bg-grad: radial-gradient(1200px 600px at 50% -10%, #12305a 0%, #0A1628 60%);
+    --panel: rgba(255, 255, 255, 0.035);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --accent: #00D4FF;
+    --accent-2: #FF6B35;
+    --text: #FFFFFF;
+    --muted: #C7C7CC;
+    --muted-2: #8aa0b8;
+    --ok: #34d399;
+    --shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+    font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg-grad);
+    background-color: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
+
+  header.app-head { display: flex; align-items: center; gap: 12px; padding: 6px 2px 18px; }
+  .logo-dot {
+    width: 38px; height: 38px; border-radius: 11px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), #2b8cff);
+    box-shadow: 0 6px 18px rgba(0, 212, 255, 0.35);
+    flex: 0 0 auto;
+  }
+  .logo-dot svg { width: 22px; height: 22px; }
+  .app-head h1 { font-size: 17px; margin: 0; letter-spacing: 0.2px; }
+  .app-head p { margin: 1px 0 0; font-size: 12px; color: var(--muted-2); }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(6px);
+  }
+
+  .screen { display: none; }
+  .screen.active { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- 首頁 ---------- */
+  .hero-title { font-size: 22px; font-weight: 700; margin: 2px 0 6px; }
+  .hero-sub { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+  .pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 460px) { .pick-grid { grid-template-columns: 1fr; } }
+  .pick-btn {
+    position: relative;
+    border: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 14px; padding: 26px 16px; cursor: pointer;
+    text-align: center; color: var(--text); font-size: 16px; font-weight: 600;
+    transition: border-color .15s, transform .08s, background .15s;
+  }
+  .pick-btn:hover { border-color: var(--accent); background: rgba(0, 212, 255, 0.07); }
+  .pick-btn:active { transform: scale(0.98); }
+  .pick-btn .ico { font-size: 30px; display: block; margin-bottom: 8px; }
+  .pick-btn input { display: none; }
+
+  .tips {
+    margin-top: 20px; padding: 14px 16px; border-radius: 12px;
+    background: rgba(0, 212, 255, 0.06); border: 1px solid rgba(0, 212, 255, 0.18);
+    font-size: 13px; color: var(--muted);
+  }
+  .tips b { color: var(--accent); }
+  .tips ul { margin: 8px 0 0; padding-left: 18px; }
+  .tips li { margin: 3px 0; }
+
+  .privacy {
+    margin-top: 14px; font-size: 12.5px; color: var(--muted-2);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .privacy .lock { color: var(--ok); }
+
+  /* ---------- 裁切 ---------- */
+  .step-label { font-size: 13px; color: var(--accent); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+  .step-title { font-size: 19px; font-weight: 700; margin: 4px 0 16px; }
+  #cropStage {
+    position: relative; display: inline-block; line-height: 0;
+    margin: 0 auto; border-radius: 10px; overflow: hidden;
+    touch-action: none; user-select: none;
+  }
+  #cropStage-outer { display: flex; justify-content: center; }
+  #cropCanvas { display: block; border-radius: 10px; }
+  #cropBox {
+    position: absolute; border: 2px solid var(--accent);
+    box-shadow: 0 0 0 9999px rgba(5, 12, 24, 0.62);
+    cursor: move; touch-action: none;
+  }
+  #cropBox::after {
+    content: ''; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(0, 212, 255, 0.25) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 212, 255, 0.25) 1px, transparent 1px);
+    background-size: 33.33% 33.33%;
+    pointer-events: none;
+  }
+  .handle {
+    position: absolute; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #061018;
+    touch-action: none;
+  }
+  .handle[data-h="nw"] { left: -11px; top: -11px; cursor: nwse-resize; }
+  .handle[data-h="ne"] { right: -11px; top: -11px; cursor: nesw-resize; }
+  .handle[data-h="sw"] { left: -11px; bottom: -11px; cursor: nesw-resize; }
+  .handle[data-h="se"] { right: -11px; bottom: -11px; cursor: nwse-resize; }
+
+  /* ---------- 結果 ---------- */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 540px) { .compare { grid-template-columns: 1fr; } }
+  .cmp-card { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--panel-border); border-radius: 12px; padding: 10px; }
+  .cmp-card h4 { margin: 0 0 8px; font-size: 12px; color: var(--muted-2); font-weight: 600; letter-spacing: 0.5px; }
+  .canvas-frame { background: #fff; border-radius: 8px; overflow: hidden; line-height: 0; }
+  .canvas-frame canvas { display: block; width: 100%; height: auto; }
+
+  #blurBanner {
+    display: none; margin: 14px 0 0; padding: 12px 14px; border-radius: 11px;
+    background: rgba(255, 107, 53, 0.12); border: 1px solid rgba(255, 107, 53, 0.45);
+    color: #ffd9c7; font-size: 13.5px;
+  }
+  #blurBanner.show { display: block; }
+  #blurBanner b { color: var(--accent-2); }
+
+  .controls { margin-top: 18px; }
+  .ctrl { margin: 0 0 16px; }
+  .ctrl .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .ctrl label { font-size: 13.5px; font-weight: 600; }
+  .ctrl .val { font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .ctrl .hint { font-size: 11.5px; color: var(--muted-2); margin-top: 4px; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+    background: rgba(255, 255, 255, 0.14); border-radius: 6px; outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent); border: 3px solid #07121f; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 212, 255, 0.5);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
+    border: 3px solid #07121f; cursor: pointer;
+  }
+
+  details.adv { margin-top: 4px; border-top: 1px solid var(--panel-border); padding-top: 12px; }
+  details.adv summary { cursor: pointer; font-size: 13.5px; color: var(--muted); font-weight: 600; list-style: none; user-select: none; }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary::before { content: '▸ '; color: var(--accent); }
+  details.adv[open] summary::before { content: '▾ '; }
+  .adv-grid { margin-top: 14px; }
+
+  .toggle-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+  .switch { position: relative; width: 44px; height: 25px; flex: 0 0 auto; }
+  .switch input { display: none; }
+  .switch .track { position: absolute; inset: 0; background: rgba(255,255,255,0.18); border-radius: 20px; transition: .15s; }
+  .switch .track::after { content: ''; position: absolute; width: 19px; height: 19px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: .15s; }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(19px); }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  button.btn {
+    border: none; border-radius: 11px; padding: 13px 18px; font-size: 14.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit; transition: transform .08s, filter .15s; flex: 1 1 auto;
+  }
+  button.btn:active { transform: scale(0.97); }
+  .btn.primary { background: linear-gradient(135deg, var(--accent), #2b8cff); color: #04121f; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--panel-border); }
+  .btn.ghost:hover { border-color: var(--accent); }
+  .btn.warn { background: rgba(255, 107, 53, 0.16); color: #ffd9c7; border: 1px solid rgba(255, 107, 53, 0.4); }
+
+  .readout { margin-top: 14px; font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+  .readout span { color: var(--muted); }
+
+  /* ---------- 載入遮罩 ---------- */
+  #loading {
+    position: fixed; inset: 0; background: rgba(5, 12, 24, 0.92); z-index: 50;
+    display: grid; place-items: center; text-align: center; padding: 24px;
+  }
+  #loading.hidden { display: none; }
+  .spinner {
+    width: 46px; height: 46px; border-radius: 50%; margin: 0 auto 16px;
+    border: 4px solid rgba(0, 212, 255, 0.2); border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading p { font-size: 14px; color: var(--muted); }
+  #loading small { font-size: 12px; color: var(--muted-2); }
+  #loading.error .spinner { display: none; }
+
+  footer.foot { text-align: center; margin-top: 26px; font-size: 11.5px; color: var(--muted-2); }
+  footer.foot b { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div>
+    <div class="spinner"></div>
+    <p id="loadingMsg">正在載入影像處理引擎…</p>
+    <small>首次載入約需 5–10 秒（OpenCV.js），之後會快取。</small>
+  </div>
+</div>
+
+<div class="wrap">
+  <header class="app-head">
+    <span class="logo-dot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121f" stroke-width="1.6" stroke-linecap="round">
+        <path d="M12 11a1 1 0 0 1 1 1c0 3-1 5-1 5" />
+        <path d="M9 11a3 3 0 0 1 6 0c0 4-1 6-1 6" />
+        <path d="M6.5 11a5.5 5.5 0 0 1 11 0c0 1.5-.2 3-.5 4.2" />
+        <path d="M4.5 12.5C4.5 8 8 5 12 5s7 2.6 7.4 6" />
+      </svg>
+    </span>
+    <div>
+      <h1>指紋紋路萃取</h1>
+      <p>Fingerprint-to-Engraving · 原型 v0.1</p>
+    </div>
+  </header>
+
+  <!-- ========== 畫面 1：首頁 ========== -->
+  <section id="screen-home" class="screen active">
+    <div class="panel">
+      <div class="hero-title">把指紋拍清楚，萃取成可雕刻的紋路</div>
+      <p class="hero-sub">拍下或上傳一張指紋採印照，系統會即時處理成黑白分明、線條清楚的指紋圖。</p>
+
+      <div class="pick-grid">
+        <label class="pick-btn">
+          <span class="ico">📷</span>拍照
+          <input type="file" id="fileCamera" accept="image/*" capture="environment" />
+        </label>
+        <label class="pick-btn">
+          <span class="ico">📁</span>上傳照片
+          <input type="file" id="fileUpload" accept="image/*" />
+        </label>
+      </div>
+
+      <div class="tips">
+        <b>採印小提示</b>（採印照品質遠勝裸指直拍）
+        <ul>
+          <li>用印泥／印台把指腹壓在白紙上，或用透明膠帶沾取後貼白紙。</li>
+          <li>光線充足、避免反光，鏡頭對焦後再拍。</li>
+          <li>讓指紋盡量填滿畫面，越大越清楚。</li>
+        </ul>
+      </div>
+
+      <div class="privacy"><span class="lock">🔒</span> 照片只在你的裝置上處理，全程不會上傳。</div>
+    </div>
+  </section>
+
+  <!-- ========== 畫面 2：裁切 ========== -->
+  <section id="screen-crop" class="screen">
+    <div class="panel">
+      <div class="step-label">Step 1</div>
+      <div class="step-title">框出指紋區域</div>
+      <div id="cropStage-outer">
+        <div id="cropStage">
+          <canvas id="cropCanvas"></canvas>
+          <div id="cropBox">
+            <span class="handle" data-h="nw"></span>
+            <span class="handle" data-h="ne"></span>
+            <span class="handle" data-h="sw"></span>
+            <span class="handle" data-h="se"></span>
+          </div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btnReselect">重選照片</button>
+        <button class="btn primary" id="btnConfirmCrop">確認裁切 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 畫面 3：處理與結果 ========== -->
+  <section id="screen-result" class="screen">
+    <div class="panel">
+      <div class="step-label">Step 2</div>
+      <div class="step-title">調整參數，即時預覽</div>
+
+      <div class="compare">
+        <div class="cmp-card">
+          <h4>原圖（裁切後）</h4>
+          <div class="canvas-frame"><canvas id="originalCanvas"></canvas></div>
+        </div>
+        <div class="cmp-card">
+          <h4>處理後紋路</h4>
+          <div class="canvas-frame"><canvas id="outputCanvas"></canvas></div>
+        </div>
+      </div>
+
+      <div id="blurBanner">
+        ⚠️ <b>照片偏模糊</b>，紋路可能不夠清楚。建議靠近、對焦後重拍。
+        <span id="blurDetail"></span>
+      </div>
+
+      <div class="controls">
+        <!-- 主要參數 -->
+        <div class="ctrl">
+          <div class="row"><label>局部對比強化（CLAHE）</label><span class="val" id="vClahe">2.0</span></div>
+          <input type="range" id="sClahe" min="0.5" max="8" step="0.5" value="2" />
+          <div class="hint">把暗處與亮處的紋路都拉出來；太高會放大雜訊。</div>
+        </div>
+
+        <div class="ctrl">
+          <div class="row"><label>二值化鄰域大小（blockSize）</label><span class="val" id="vBlock">19</span></div>
+          <input type="range" id="sBlock" min="3" max="51" step="2" value="19" />
+          <div class="hint">約 2–3 倍紋脊寬度。太小紋路斷裂、太大糊成一團（自動取奇數）。</div>
+        </div>
+
+        <div class="ctrl">
+          <div class="row"><label>二值化偏移（C）</label><span class="val" id="vC">5</span></div>
+          <input type="range" id="sC" min="-10" max="30" step="1" value="5" />
+          <div class="hint">影響黑白比例與線條粗細。</div>
+        </div>
+
+        <!-- 進階參數 -->
+        <details class="adv">
+          <summary>進階參數</summary>
+          <div class="adv-grid">
+            <div class="ctrl">
+              <div class="row"><label>工作解析度（px）</label><span class="val" id="vWidth">640</span></div>
+              <input type="range" id="sWidth" min="320" max="1280" step="64" value="640" />
+              <div class="hint">處理速度 vs 細節。太大慢、太小細節不足。</div>
+            </div>
+            <div class="ctrl">
+              <div class="row"><label>CLAHE 區塊（tileGridSize）</label><span class="val" id="vTile">8</span></div>
+              <input type="range" id="sTile" min="2" max="16" step="1" value="8" />
+            </div>
+            <div class="ctrl">
+              <div class="row"><label>去噪程度（Gaussian kernel）</label><span class="val" id="vGauss">3</span></div>
+              <input type="range" id="sGauss" min="1" max="9" step="2" value="3" />
+              <div class="hint">太大紋路會糊掉（自動取奇數）。</div>
+            </div>
+            <div class="ctrl">
+              <div class="row"><label>去斑點（median kernel）</label><span class="val" id="vMedian">3</span></div>
+              <input type="range" id="sMedian" min="1" max="7" step="2" value="3" />
+            </div>
+            <div class="ctrl">
+              <div class="row"><label>形態學清理（kernel）</label><span class="val" id="vMorph">3</span></div>
+              <input type="range" id="sMorph" min="1" max="7" step="2" value="3" />
+            </div>
+            <div class="toggle-row">
+              <span class="switch"><input type="checkbox" id="tClose" /><span class="track"></span></span>
+              <label for="tClose" style="font-size:13.5px;font-weight:600;">補紋路斷裂（CLOSE）</label>
+            </div>
+            <div class="ctrl">
+              <div class="row"><label>模糊偵測門檻</label><span class="val" id="vBlur">100</span></div>
+              <input type="range" id="sBlur" min="10" max="400" step="5" value="100" />
+              <div class="hint">Laplacian 變異數低於此值判定「太模糊」，需用真實樣本校準。</div>
+            </div>
+          </div>
+        </details>
+
+        <div class="toggle-row">
+          <span class="switch"><input type="checkbox" id="tInvert" /><span class="track"></span></span>
+          <label for="tInvert" style="font-size:13.5px;font-weight:600;">反白（白紋黑底）</label>
+        </div>
+      </div>
+
+      <div class="readout" id="readout"></div>
+
+      <div class="btn-row">
+        <button class="btn ghost" id="btnReset">重設為預設值</button>
+        <button class="btn warn" id="btnRetake">重拍</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnDownload">⬇ 下載 PNG（二值）</button>
+        <button class="btn ghost" id="btnDownloadGray">⬇ 下載灰階版</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    純前端處理 · 影像不離開瀏覽器 · <b>autolab.cloud</b>
+  </footer>
+</div>
+
+<!-- 隱藏的工作用 canvas -->
+<canvas id="roiCanvas" style="display:none;"></canvas>
+<canvas id="grayCanvas" style="display:none;"></canvas>
+
+<script src="vendor/opencv.js" async onload="onCvScriptLoad()" onerror="onCvScriptError()"></script>
+<script>
+'use strict';
+
+/* ========================================================================
+ *  指紋紋路萃取 — 原型核心邏輯（全程前端、OpenCV.js）
+ * ===================================================================== */
+
+const DEFAULTS = {
+  workingWidth: 640,
+  claheClip: 2.0,
+  claheTile: 8,
+  gaussKernel: 3,
+  threshBlock: 19,   // 必須奇數
+  threshC: 5,
+  medianKernel: 3,
+  morphKernel: 3,
+  blurThreshold: 100,
+};
+
+const state = {
+  sourceImg: null,    // 原始照片（HTMLImageElement，原生解析度）
+  displayScale: 1,    // cropCanvas 顯示尺寸 / 原生尺寸
+  crop: { x: 0, y: 0, w: 0, h: 0 }, // 裁切框（cropCanvas 的 CSS px）
+  invert: false,
+  morphClose: false,
+  cvReady: false,
+  lastQuality: null,  // { blurry, variance }
+};
+
+// DOM 捷徑
+const $ = (id) => document.getElementById(id);
+const screens = {
+  home: $('screen-home'),
+  crop: $('screen-crop'),
+  result: $('screen-result'),
+};
+const cropCanvas = $('cropCanvas');
+const cropBox = $('cropBox');
+const cropStage = $('cropStage');
+const roiCanvas = $('roiCanvas');
+const outputCanvas = $('outputCanvas');
+const originalCanvas = $('originalCanvas');
+const grayCanvas = $('grayCanvas');
+
+/* ---------------- OpenCV 載入處理 ---------------- */
+function onCvScriptLoad() {
+  // docs.opencv.org 版本：腳本載入後 cv 物件存在，但 WASM 仍在編譯。
+  // 相容三種情況：① Promise 版 ② 已就緒 ③ onRuntimeInitialized 版。
+  if (typeof cv === 'undefined') { onCvScriptError(); return; }
+  if (typeof cv.then === 'function') {
+    cv.then((target) => { window.cv = target; onCvReady(); }).catch(onCvScriptError);
+  } else if (cv.Mat) {
+    onCvReady();
+  } else {
+    cv['onRuntimeInitialized'] = onCvReady;
+  }
+}
+
+function onCvScriptError() {
+  const el = $('loading');
+  el.classList.add('error');
+  $('loadingMsg').innerHTML = '⚠️ 影像處理引擎載入失敗<br><small style="color:var(--muted-2)">請確認 vendor/opencv.js 存在，並用 http(s) 開啟（非 file://）。</small>';
+}
+
+function onCvReady() {
+  state.cvReady = true;
+  window.__cvReady = true;
+  $('loading').classList.add('hidden');
+  bindUI();
+}
+
+/* ---------------- 畫面切換 ---------------- */
+function showScreen(name) {
+  Object.values(screens).forEach((s) => s.classList.remove('active'));
+  screens[name].classList.add('active');
+  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+/* ---------------- 讀檔 → 載圖 ---------------- */
+function handleFile(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  loadImageFromSrc(url, () => URL.revokeObjectURL(url));
+}
+
+function loadImageFromSrc(src, onDone) {
+  const img = new Image();
+  img.onload = () => {
+    showScreen('crop');       // 先顯示，panel 才有正確寬度可量
+    loadImageIntoState(img);
+    if (onDone) onDone();
+  };
+  img.onerror = () => { alert('照片讀取失敗，請換一張試試。'); if (onDone) onDone(); };
+  img.src = src;
+}
+
+// 把載入的圖畫到裁切畫布，並初始化裁切框
+function loadImageIntoState(img) {
+  state.sourceImg = img;
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+
+  // 計算顯示縮放：塞進可用寬高
+  // panel 隱藏時 clientWidth=0，改用視窗寬度後備，避免縮放算出負值/0
+  const panel = screens.crop.querySelector('.panel');
+  let avail = panel ? panel.clientWidth - 40 : 0; // 扣掉 panel 左右 padding
+  if (!(avail > 50)) avail = Math.min(window.innerWidth - 48, 560);
+  const maxW = Math.min(avail, 560);
+  const maxH = Math.min(window.innerHeight * 0.55, 640);
+  let ds = Math.min(maxW / natW, maxH / natH, 1);
+  if (!(ds > 0) || !isFinite(ds)) ds = Math.min(maxW / natW, 1) || 1;
+  state.displayScale = ds;
+
+  cropCanvas.width = natW;
+  cropCanvas.height = natH;
+  cropCanvas.style.width = Math.round(natW * ds) + 'px';
+  cropCanvas.style.height = Math.round(natH * ds) + 'px';
+  cropCanvas.getContext('2d').drawImage(img, 0, 0);
+
+  // 預設裁切框：置中 72%
+  const dispW = natW * ds, dispH = natH * ds;
+  const bw = dispW * 0.72, bh = dispH * 0.72;
+  state.crop = { x: (dispW - bw) / 2, y: (dispH - bh) / 2, w: bw, h: bh };
+  renderCropBox();
+}
+
+function renderCropBox() {
+  const c = state.crop;
+  cropBox.style.left = c.x + 'px';
+  cropBox.style.top = c.y + 'px';
+  cropBox.style.width = c.w + 'px';
+  cropBox.style.height = c.h + 'px';
+}
+
+/* ---------------- 裁切框互動（pointer：滑鼠+觸控統一） ---------------- */
+let drag = null; // { mode, sx, sy, orig }
+const MIN_BOX = 40;
+
+function stageCoords(e) {
+  const r = cropStage.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function startDrag(e, mode) {
+  e.preventDefault();
+  drag = { mode, sx: e.clientX, sy: e.clientY, orig: Object.assign({}, state.crop) };
+  if (e.target.setPointerCapture) { try { e.target.setPointerCapture(e.pointerId); } catch (_) {} }
+}
+
+function moveDrag(e) {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx;
+  const dy = e.clientY - drag.sy;
+  const o = drag.orig;
+  const maxW = parseFloat(cropCanvas.style.width);
+  const maxH = parseFloat(cropCanvas.style.height);
+  let c = Object.assign({}, o);
+
+  if (drag.mode === 'move') {
+    c.x = clamp(o.x + dx, 0, maxW - o.w);
+    c.y = clamp(o.y + dy, 0, maxH - o.h);
+  } else {
+    // resize：依角落調整
+    let left = o.x, top = o.y, right = o.x + o.w, bottom = o.y + o.h;
+    if (drag.mode.includes('w')) left = clamp(o.x + dx, 0, right - MIN_BOX);
+    if (drag.mode.includes('e')) right = clamp(o.x + o.w + dx, left + MIN_BOX, maxW);
+    if (drag.mode.includes('n')) top = clamp(o.y + dy, 0, bottom - MIN_BOX);
+    if (drag.mode.includes('s')) bottom = clamp(o.y + o.h + dy, top + MIN_BOX, maxH);
+    c = { x: left, y: top, w: right - left, h: bottom - top };
+  }
+  state.crop = c;
+  renderCropBox();
+}
+
+function endDrag() { drag = null; }
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+/* ---------------- 確認裁切 → 取出 ROI（原生解析度） ---------------- */
+function confirmCrop() {
+  const ds = state.displayScale;
+  const natW = cropCanvas.width, natH = cropCanvas.height;
+  const sx = clamp(Math.round(state.crop.x / ds), 0, natW - 1);
+  const sy = clamp(Math.round(state.crop.y / ds), 0, natH - 1);
+  const sw = clamp(Math.round(state.crop.w / ds), 1, natW - sx);
+  const sh = clamp(Math.round(state.crop.h / ds), 1, natH - sy);
+
+  roiCanvas.width = sw;
+  roiCanvas.height = sh;
+  roiCanvas.getContext('2d').drawImage(state.sourceImg, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  enterResult();
+}
+
+function enterResult() {
+  showScreen('result');
+  // 原圖預覽
+  originalCanvas.width = roiCanvas.width;
+  originalCanvas.height = roiCanvas.height;
+  originalCanvas.getContext('2d').drawImage(roiCanvas, 0, 0);
+  // 品質檢查 + 處理
+  runQualityCheck();
+  process();
+}
+
+/* ---------------- 品質檢查：模糊偵測 ---------------- */
+function isTooBlurry(canvas, threshold) {
+  const src = cv.imread(canvas);
+  const gray = new cv.Mat();
+  const lap = new cv.Mat();
+  const mean = new cv.Mat();
+  const stddev = new cv.Mat();
+  try {
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.Laplacian(gray, lap, cv.CV_64F);
+    cv.meanStdDev(lap, mean, stddev);
+    const variance = Math.pow(stddev.doubleAt(0, 0), 2);
+    return { blurry: variance < threshold, variance };
+  } finally {
+    src.delete(); gray.delete(); lap.delete(); mean.delete(); stddev.delete();
+  }
+}
+
+function runQualityCheck() {
+  const p = readParamsFromUI();
+  const q = isTooBlurry(roiCanvas, p.blurThreshold);
+  state.lastQuality = q;
+  const banner = $('blurBanner');
+  if (q.blurry) {
+    banner.classList.add('show');
+    $('blurDetail').textContent = `（清晰度 ${q.variance.toFixed(0)} < 門檻 ${p.blurThreshold}）`;
+  } else {
+    banner.classList.remove('show');
+  }
+}
+
+/* ---------------- CLAHE 建構（相容不同 build） ---------------- */
+function makeClahe(clip, tile) {
+  try {
+    if (typeof cv.CLAHE === 'function') {
+      return { obj: new cv.CLAHE(clip, new cv.Size(tile, tile)), kind: 'CLAHE' };
+    }
+  } catch (_) {}
+  try {
+    if (typeof cv.createCLAHE === 'function') {
+      return { obj: cv.createCLAHE(clip, new cv.Size(tile, tile)), kind: 'createCLAHE' };
+    }
+  } catch (_) {}
+  return { obj: null, kind: 'equalizeHist(fallback)' };
+}
+
+/* ---------------- 核心 pipeline ---------------- */
+function processFingerprint(inputCanvas, outId, params) {
+  const {
+    workingWidth, claheClip, claheTile, gaussKernel,
+    threshBlock, threshC, medianKernel, morphKernel,
+  } = params;
+
+  let src = cv.imread(inputCanvas);
+  let gray = new cv.Mat();
+  cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+  // 1. 等比例縮放到工作解析度
+  if (gray.cols > workingWidth) {
+    const scale = workingWidth / gray.cols;
+    const resized = new cv.Mat();
+    cv.resize(gray, resized, new cv.Size(0, 0), scale, scale, cv.INTER_AREA);
+    gray.delete(); gray = resized;
+  }
+
+  // 2. 去噪
+  let blurred = new cv.Mat();
+  const gk = oddOrOne(gaussKernel);
+  cv.GaussianBlur(gray, blurred, new cv.Size(gk, gk), 0);
+
+  // 3. 局部對比強化（CLAHE，含 fallback）
+  let enhanced = new cv.Mat();
+  const clahe = makeClahe(claheClip, claheTile);
+  window.__claheKind = clahe.kind;
+  if (clahe.obj) {
+    clahe.obj.apply(blurred, enhanced);
+    clahe.obj.delete();
+  } else {
+    cv.equalizeHist(blurred, enhanced);
+  }
+
+  // 4. 二值化（adaptive threshold）
+  let binary = new cv.Mat();
+  cv.adaptiveThreshold(
+    enhanced, binary, 255,
+    cv.ADAPTIVE_THRESH_GAUSSIAN_C,
+    state.invert ? cv.THRESH_BINARY_INV : cv.THRESH_BINARY,
+    oddMin3(threshBlock), threshC
+  );
+
+  // 5. 去斑點
+  let denoised = new cv.Mat();
+  cv.medianBlur(binary, denoised, oddOrOne(medianKernel));
+
+  // 6. 形態學清理（OPEN 去小雜點；可選 CLOSE 補斷線）
+  const mk = Math.max(1, morphKernel);
+  const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(mk, mk));
+  let cleaned = new cv.Mat();
+  cv.morphologyEx(denoised, cleaned, cv.MORPH_OPEN, kernel);
+  if (state.morphClose) {
+    const closed = new cv.Mat();
+    cv.morphologyEx(cleaned, closed, cv.MORPH_CLOSE, kernel);
+    cleaned.delete(); cleaned = closed;
+  }
+
+  // 7. 輸出
+  cv.imshow(outId, cleaned);
+  cv.imshow(grayCanvas, enhanced); // 灰階版（供下載）
+
+  // 8. 釋放所有 Mat
+  src.delete(); gray.delete(); blurred.delete(); enhanced.delete();
+  binary.delete(); denoised.delete(); kernel.delete(); cleaned.delete();
+}
+
+function oddOrOne(n) { n = Math.round(n); if (n < 1) return 1; return n % 2 === 0 ? n + 1 : n; }
+function oddMin3(n) { n = Math.round(n); if (n < 3) return 3; return n % 2 === 0 ? n + 1 : n; }
+
+/* ---------------- 讀參數 / 跑處理 ---------------- */
+function readParamsFromUI() {
+  return {
+    workingWidth: +$('sWidth').value,
+    claheClip: +$('sClahe').value,
+    claheTile: +$('sTile').value,
+    gaussKernel: +$('sGauss').value,
+    threshBlock: +$('sBlock').value,
+    threshC: +$('sC').value,
+    medianKernel: +$('sMedian').value,
+    morphKernel: +$('sMorph').value,
+    blurThreshold: +$('sBlur').value,
+  };
+}
+
+let processQueued = false;
+function process() {
+  if (!state.cvReady || !roiCanvas.width) return;
+  const t0 = performance.now();
+  const p = readParamsFromUI();
+  processFingerprint(roiCanvas, 'outputCanvas', p);
+  const ms = (performance.now() - t0).toFixed(0);
+  const q = state.lastQuality;
+  $('readout').innerHTML =
+    `處理時間 <span>${ms} ms</span> · 工作解析度 <span>${outputCanvas.width}×${outputCanvas.height}</span>` +
+    (q ? ` · 清晰度 <span>${q.variance.toFixed(0)}</span>` : '') +
+    ` · CLAHE <span>${window.__claheKind || '—'}</span>`;
+}
+
+// 拉 slider 時用 rAF 節流，確保 <1s 即時更新且不卡頓
+function scheduleProcess() {
+  if (processQueued) return;
+  processQueued = true;
+  requestAnimationFrame(() => { processQueued = false; process(); });
+}
+
+/* ---------------- 下載 ---------------- */
+function timestamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function downloadCanvas(canvas, prefix) {
+  const a = document.createElement('a');
+  a.download = `${prefix}_${timestamp()}.png`;
+  a.href = canvas.toDataURL('image/png');
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------------- UI 綁定 ---------------- */
+function bindUI() {
+  $('fileCamera').addEventListener('change', (e) => handleFile(e.target.files[0]));
+  $('fileUpload').addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+  // 裁切框拖曳
+  cropBox.addEventListener('pointerdown', (e) => { if (e.target === cropBox) startDrag(e, 'move'); });
+  document.querySelectorAll('.handle').forEach((h) => {
+    h.addEventListener('pointerdown', (e) => { e.stopPropagation(); startDrag(e, 'resize-' + h.dataset.h); });
+  });
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+
+  $('btnReselect').addEventListener('click', () => showScreen('home'));
+  $('btnConfirmCrop').addEventListener('click', confirmCrop);
+  $('btnRetake').addEventListener('click', () => showScreen('home'));
+  $('btnReset').addEventListener('click', resetDefaults);
+  $('btnDownload').addEventListener('click', () => downloadCanvas(outputCanvas, 'fingerprint'));
+  $('btnDownloadGray').addEventListener('click', () => downloadCanvas(grayCanvas, 'fingerprint_gray'));
+
+  // 反白 / CLOSE 切換
+  $('tInvert').addEventListener('change', (e) => { state.invert = e.target.checked; process(); });
+  $('tClose').addEventListener('change', (e) => { state.morphClose = e.target.checked; process(); });
+
+  // 參數 sliders：即時更新數值標籤 + 重算
+  const sliderMap = [
+    ['sClahe', 'vClahe', (v) => (+v).toFixed(1)],
+    ['sBlock', 'vBlock', (v) => oddMin3(+v)],
+    ['sC', 'vC', (v) => v],
+    ['sWidth', 'vWidth', (v) => v],
+    ['sTile', 'vTile', (v) => v],
+    ['sGauss', 'vGauss', (v) => oddOrOne(+v)],
+    ['sMedian', 'vMedian', (v) => oddOrOne(+v)],
+    ['sMorph', 'vMorph', (v) => v],
+    ['sBlur', 'vBlur', (v) => v],
+  ];
+  sliderMap.forEach(([sid, vid, fmt]) => {
+    const s = $(sid), out = $(vid);
+    s.addEventListener('input', () => {
+      out.textContent = fmt(s.value);
+      if (sid === 'sBlur') { runQualityCheck(); }
+      scheduleProcess();
+    });
+  });
+}
+
+function resetDefaults() {
+  $('sClahe').value = DEFAULTS.claheClip; $('vClahe').textContent = DEFAULTS.claheClip.toFixed(1);
+  $('sBlock').value = DEFAULTS.threshBlock; $('vBlock').textContent = DEFAULTS.threshBlock;
+  $('sC').value = DEFAULTS.threshC; $('vC').textContent = DEFAULTS.threshC;
+  $('sWidth').value = DEFAULTS.workingWidth; $('vWidth').textContent = DEFAULTS.workingWidth;
+  $('sTile').value = DEFAULTS.claheTile; $('vTile').textContent = DEFAULTS.claheTile;
+  $('sGauss').value = DEFAULTS.gaussKernel; $('vGauss').textContent = DEFAULTS.gaussKernel;
+  $('sMedian').value = DEFAULTS.medianKernel; $('vMedian').textContent = DEFAULTS.medianKernel;
+  $('sMorph').value = DEFAULTS.morphKernel; $('vMorph').textContent = DEFAULTS.morphKernel;
+  $('sBlur').value = DEFAULTS.blurThreshold; $('vBlur').textContent = DEFAULTS.blurThreshold;
+  $('tInvert').checked = false; state.invert = false;
+  $('tClose').checked = false; state.morphClose = false;
+  runQualityCheck();
+  process();
+}
+
+/* ---------------- 對外掛點（除錯 / 自動驗證用） ---------------- */
+window.__fte = {
+  loadImageFromSrc, loadImageIntoState, confirmCrop, process,
+  isTooBlurry, getState: () => state, readParams: readParamsFromUI,
+};
+
+// 自動驗證用：載圖→裁切→處理，回傳量化結果
+window.__selfTest = function (url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        loadImageIntoState(img);
+        confirmCrop();
+        const ctx = outputCanvas.getContext('2d');
+        const d = ctx.getImageData(0, 0, outputCanvas.width, outputCanvas.height).data;
+        let black = 0; const total = outputCanvas.width * outputCanvas.height;
+        for (let i = 0; i < d.length; i += 4) { if (d[i] < 128) black++; }
+        resolve({
+          variance: +state.lastQuality.variance.toFixed(1),
+          blurry: state.lastQuality.blurry,
+          claheKind: window.__claheKind,
+          outW: outputCanvas.width, outH: outputCanvas.height,
+          blackRatio: +(black / total).toFixed(3),
+          blurBannerShown: $('blurBanner').classList.contains('show'),
+        });
+      } catch (e) { reject(String((e && e.stack) || e)); }
+    };
+    img.onerror = () => reject('img load error: ' + url);
+    img.src = url;
+  });
+};
+</script>
+</body>
+</html>
